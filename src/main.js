@@ -10,10 +10,14 @@ const push = new NtfyClient(cfg.push);
 const delivery = new Delivery(alexa, push);
 const gateway = createGateway(cfg, delivery);
 alexa.start();
-push.check();
-const check = setInterval(() => { alexa.check(); push.check(); }, 30000);
-gateway.server.listen(cfg.port, '0.0.0.0', () => log('gateway_started'));
+async function checkOutputs() {
+  await Promise.all([alexa.check(), push.check()]);
+  if (!closing) await delivery.checkAlexaAlert();
+}
 let closing = false;
+void checkOutputs();
+const check = setInterval(checkOutputs, 30000);
+gateway.server.listen(cfg.port, '0.0.0.0', () => log('gateway_started'));
 async function shutdown() {
   if (closing) return;
   closing = true; clearInterval(check); alexa.stop(); push.stop();

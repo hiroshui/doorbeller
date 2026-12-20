@@ -1,5 +1,8 @@
 import AlexaRemote from 'alexa-remote2';
 import { loadSession, saveSession } from './session.js';
+const refreshIntervalMs = 24 * 60 * 60 * 1000;
+const firstRetryMs = 60 * 1000;
+const maxRetryMs = 30 * 60 * 1000;
 export const log = (event, details = {}) => console.log(JSON.stringify({ time: new Date().toISOString(), event, ...details }));
 export function deadline(operation, ms) {
   return new Promise((resolve, reject) => {
@@ -8,12 +11,11 @@ export function deadline(operation, ms) {
   });
 }
 export class AlexaClient {
-  constructor(cfg, remote = new AlexaRemote()) {
+  constructor(cfg, remote = new AlexaRemote(), now = Date.now) {
     this.cfg = cfg; this.remote = remote; this.state = 'starting';
-    if (typeof remote.init === 'function') {
-      const init = remote.init.bind(remote);
-      remote.init = (...args) => { this.state = 'authenticating'; return init(...args); };
-    }
+    this.now = now;
+    this.retryDelay = firstRetryMs;
+    remote.generateCookie = (_email, _password, callback) => callback(new Error('Interactive login required'));
     // Speak must neither refresh authentication nor silently retry a side effect.
     const original = remote.httpsGet.bind(remote);
     remote.httpsGet = (path, callback, flags) => {
@@ -24,23 +26,51 @@ export class AlexaClient {
       return original(path, callback, flags);
     };
     remote.on('cookie', () => {
+      if (this.stopped || remote.cookieData?.tokenDate === 0) return;
       try { saveSession(cfg.session, remote.cookieData); }
       catch { this.sessionError = true; this.state = 'session_error'; log('session_write_failed'); }
     });
   }
+  scheduleRetry(state) {
+    this.state = state;
+    this.retryAt = this.now() + this.retryDelay;
+    this.retryDelay = Math.min(maxRetryMs, this.retryDelay * 2);
+  }
   start() {
+    if (this.stopped || this.initializing) return;
     let session;
-    try { session = loadSession(this.cfg.session); } catch { this.state = 'login_required'; return; }
+    try { session = loadSession(this.cfg.session); } catch { /* The login may still be pending. */ }
+    if (!session?.localCookie || !session.refreshToken || !session.macDms) {
+      this.scheduleRetry('login_required');
+      return;
+    }
+    // The library normally reuses a cookie younger than 24 hours, even after a 401.
+    if (this.state === 'login_required' || this.now() >= this.refreshAt) session.tokenDate = 0;
+    this.initializing = true;
+    this.sessionError = false;
+    this.retryAt = undefined;
     this.state = 'authenticating';
-    const watchdog = setTimeout(() => { this.state = 'unavailable'; log('alexa_init_timeout'); }, 30000);
-    this.remote.init({ cookie: session, formerRegistrationData: session, amazonPage: 'amazon.de', alexaServiceHost: 'alexa.amazon.de', acceptLanguage: 'de-DE', setupProxy: false, usePushConnection: false, cookieRefreshInterval: 86400000, logger: undefined }, err => {
-      clearTimeout(watchdog);
+    this.watchdog = setTimeout(() => { this.state = 'unavailable'; log('alexa_init_timeout'); }, 30000);
+    // Keep retries and the daily refresh on the same schedule.
+    this.remote.init({ cookie: session, formerRegistrationData: session, amazonPage: 'amazon.de', alexaServiceHost: 'alexa.amazon.de', acceptLanguage: 'de-DE', setupProxy: false, usePushConnection: false, cookieRefreshInterval: 0 }, err => {
+      clearTimeout(this.watchdog);
+      this.initializing = false;
       if (this.stopped) return;
-      if (err) { this.state = 'login_required'; log('alexa_auth_failed'); }
-      else {
-        try { this.resolveTargets(); this.state = 'ready'; log('alexa_ready'); }
-        catch { this.state = 'invalid_targets'; log('alexa_targets_invalid'); }
+      if (this.sessionError) {
+        this.scheduleRetry('session_error');
+        return;
       }
+      if (err) {
+        this.scheduleRetry('login_required');
+        log('alexa_auth_failed');
+        return;
+      }
+      this.retryDelay = firstRetryMs;
+      const expiry = this.remote.cookieData?.tokenDate + refreshIntervalMs;
+      const now = this.now();
+      this.refreshAt = expiry > now ? expiry : now + refreshIntervalMs;
+      try { this.resolveTargets(); this.state = 'ready'; log('alexa_ready'); }
+      catch { this.state = 'invalid_targets'; log('alexa_targets_invalid'); }
     });
   }
   resolveTargets() {
@@ -63,13 +93,29 @@ export class AlexaClient {
   }
   ready() { return !this.sessionError && this.state === 'ready'; }
   async check() {
-    if (this.stopped || ['starting', 'authenticating', 'checking', 'login_required', 'session_error'].includes(this.state)) return;
+    if (this.stopped || this.initializing || ['starting', 'checking'].includes(this.state)) return;
+    const now = this.now();
+    if (this.retryAt !== undefined || now >= this.refreshAt) {
+      if (this.retryAt === undefined || now >= this.retryAt) this.start();
+      return;
+    }
     this.state = 'checking';
     try {
-      await deadline(() => new Promise((resolve, reject) => this.remote.checkAuthentication((ok, err) => ok ? resolve() : reject(err ?? new Error('auth')))), this.cfg.timeoutMs);
+      const authenticated = await deadline(() => new Promise((resolve, reject) => {
+        this.remote.checkAuthentication((ok, err) => ok === null ? reject(err) : resolve(ok));
+      }), this.cfg.timeoutMs);
+      if (this.stopped) return;
+      if (!authenticated) {
+        this.scheduleRetry('login_required');
+        log('alexa_auth_failed');
+        return;
+      }
+      this.remote.lastAuthCheck = Date.now();
       await deadline(() => new Promise((resolve, reject) => this.remote.initDeviceState(err => err ? reject(err) : resolve())), this.cfg.timeoutMs);
-      this.resolveTargets(); if (!this.stopped) this.state = 'ready';
-    } catch { this.state = 'unavailable'; log('alexa_check_failed'); }
+      if (!this.stopped) { this.resolveTargets(); this.state = 'ready'; }
+    } catch {
+      if (!this.stopped) { this.state = 'unavailable'; log('alexa_check_failed'); }
+    }
   }
   async announce() {
     if (!this.ready()) throw new Error('Unavailable');
@@ -87,5 +133,5 @@ export class AlexaClient {
     log('announcement_result', { total: targets.length, succeeded: targets.length - failed.length, failed: failed.length, timeouts: failed.filter(r => r.reason.code === 'TIMEOUT').length });
     if (failed.length) { this.state = 'unavailable'; throw new Error('Announcement failed or partial'); }
   }
-  stop() { this.stopped = true; this.state = 'stopping'; this.remote.stop(); }
+  stop() { this.stopped = true; clearTimeout(this.watchdog); this.state = 'stopping'; this.remote.stop(); }
 }

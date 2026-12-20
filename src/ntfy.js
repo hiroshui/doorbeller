@@ -13,17 +13,28 @@ export class NtfyClient {
     } catch { if (!this.stopped) this.state = 'unavailable'; }
   }
   async announce() {
+    return this.publish({ title: 'DoorBird', message: this.cfg?.text, priority: 4, tags: ['bell'] }, 'push_published');
+  }
+  async alertAlexa() {
+    return this.publish({
+      title: 'DoorBird · Alexa-Ausfall',
+      message: 'Alexa ist seit mindestens fünf Minuten nicht verfügbar. Klingelmeldungen kommen weiterhin per Push.',
+      priority: 4,
+      tags: ['warning']
+    }, 'alexa_alert_published');
+  }
+  async publish(message, event) {
     if (!this.ready()) throw new Error('Push unavailable');
     try {
       const response = await this.request(this.cfg.url, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(this.cfg.timeoutMs),
         headers: { Authorization: `Bearer ${this.cfg.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: this.cfg.topic, title: 'DoorBird', message: this.cfg.text, priority: 4, tags: ['bell'] })
+        body: JSON.stringify({ topic: this.cfg.topic, ...message })
       });
       if (!response.ok) { await response.body?.cancel(); throw new Error('publish'); }
-      const message = await response.json();
-      if (message.event !== 'message' || message.topic !== this.cfg.topic || !message.id) throw new Error('response');
-      log('push_published');
+      const published = await response.json();
+      if (published.event !== 'message' || published.topic !== this.cfg.topic || !published.id) throw new Error('response');
+      log(event);
     } catch {
       this.state = 'unavailable'; log('push_failed'); throw new Error('Push failed');
     }

@@ -37,3 +37,14 @@ if (!proxy.includes('// doorbeller registration guards')) {
   }
   fs.writeFileSync(proxyPath, proxy);
 }
+const cookiePath = require.resolve('alexa-cookie2');
+let cookie = fs.readFileSync(cookiePath, 'utf8');
+const deadlineSource = '        const req = https.request(options, (res) => {';
+if (!cookie.includes('// doorbeller cookie request deadline')) {
+  if (cookie.split(deadlineSource).length !== 2) throw new Error('Upstream cookie transport changed; review required');
+  cookie = cookie.replace(deadlineSource, `        // doorbeller cookie request deadline, including redirects.
+        info.deadline ??= Date.now() + 10000;
+        const signal = AbortSignal.timeout(Math.max(0, info.deadline - Date.now()));
+        const req = https.request({ ...options, signal }, (res) => {`);
+  fs.writeFileSync(cookiePath, cookie);
+}

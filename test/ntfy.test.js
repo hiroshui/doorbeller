@@ -85,3 +85,37 @@ test('healthy ntfy with rejected publisher credentials remains unready', async (
   await client.check(); assert.equal(client.ready(),false);
   authenticated = true; await client.check(); assert.equal(client.ready(),true);
 });
+test('ntfy sends one Alexa alert per outage after five minutes and handles publisher downtime', async () => {
+  const messages = [];
+  const push = new NtfyClient(cfg, async (_url, options) => {
+    messages.push(JSON.parse(options.body));
+    return Response.json({ event: 'message', topic: cfg.topic, id: 'alert-id' });
+  });
+  let now = 0;
+  let alexaReady = false;
+  const delivery = new Delivery({ ready: () => alexaReady }, push, () => now);
+  await delivery.checkAlexaAlert();
+  now = 299_999;
+  push.state = 'ready';
+  await delivery.checkAlexaAlert();
+  assert.equal(messages.length, 0);
+  now++;
+  push.state = 'unavailable';
+  await delivery.checkAlexaAlert();
+  assert.equal(messages.length, 0);
+  push.state = 'ready';
+  await Promise.all([delivery.checkAlexaAlert(), delivery.checkAlexaAlert()]);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].topic, cfg.topic);
+  assert.deepEqual(messages[0].tags, ['warning']);
+  now += 300_000;
+  await delivery.checkAlexaAlert();
+  assert.equal(messages.length, 1);
+  alexaReady = true;
+  await delivery.checkAlexaAlert();
+  alexaReady = false;
+  await delivery.checkAlexaAlert();
+  now += 300_000;
+  await delivery.checkAlexaAlert();
+  assert.equal(messages.length, 2);
+});

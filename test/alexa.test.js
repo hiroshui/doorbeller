@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { AlexaClient } from '../src/alexa.js';
 import { saveSession } from '../src/session.js';
 import { config } from '../src/config.js';
-function fixture(targets = ['A', 'B']) {
+function fixture(targets = ['A', 'B'], session = '/nonexistent/session', now = Date.now) {
   const remote = new EventEmitter(); const calls = [];
   remote.httpsGet = () => { throw new Error('Automatic auth must not run'); };
   remote.httpsGetCall = (...args) => calls.push(args);
   remote.stop = () => {};
   remote.serialNumbers = { a: { serialNumber: '1', accountName: 'A', capabilities: ['AUDIO_PLAYER'] }, b: { serialNumber: '2', accountName: 'B', capabilities: ['AUDIO_PLAYER'] } };
   remote.sendSequenceCommand = (serial, command, text, cb) => { calls.push(serial); cb(null, { success: true }); };
-  const client = new AlexaClient({ targets, timeoutMs: 20, text: 'Klingel', session: '/nonexistent/session' }, remote);
+  const client = new AlexaClient({ targets, timeoutMs: 20, text: 'Klingel', session }, remote, now);
   client.state = 'ready'; return { client, remote, calls };
 }
 test('all targets validated before any side effect, ambiguous names rejected', async () => {
@@ -53,8 +53,59 @@ test('successful independent auth check recovers availability; failure keeps unr
   f.remote.checkAuthentication = cb => cb(true);
   f.remote.initDeviceState = cb => cb();
   f.client.state = 'unavailable'; await f.client.check(); assert.equal(f.client.ready(), true);
-  f.remote.checkAuthentication = cb => cb(false, new Error('secret'));
+  f.remote.checkAuthentication = cb => cb(null, new Error('secret'));
   await f.client.check(); assert.equal(f.client.ready(), false);
+});
+test('Alexa retries a rejected session with backoff and refreshes it again after 24 hours', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'doorbeller-retry-'));
+  const session = join(directory, 'session.json');
+  let now = Date.now();
+  saveSession(session, { refreshToken: 'token', localCookie: 'csrf=local', macDms: {}, tokenDate: now });
+  const { client, remote } = fixture(['A'], session, () => now);
+  const attempts = [];
+  let complete;
+  remote.init = (options, callback) => {
+    attempts.push(options.cookie.tokenDate);
+    remote.cookieData = options.cookie;
+    remote.emit('cookie');
+    complete = callback;
+  };
+  client.start();
+  complete(new Error('Amazon unavailable'));
+  assert.equal(client.state, 'login_required');
+  now += 59_999;
+  await client.check();
+  assert.equal(attempts.length, 1);
+  now++;
+  await client.check();
+  await client.check();
+  assert.deepEqual(attempts, [now - 60_000, 0]);
+  assert.equal(JSON.parse(readFileSync(session, 'utf8')).tokenDate, now - 60_000);
+  complete(new Error('Amazon still unavailable'));
+  now += 119_999;
+  await client.check();
+  assert.equal(attempts.length, 2);
+  now++;
+  await client.check();
+  remote.cookieData.tokenDate = now;
+  remote.emit('cookie');
+  complete();
+  assert.equal(client.ready(), true);
+  assert.equal(JSON.parse(readFileSync(session, 'utf8')).tokenDate, now);
+  now += 86_400_000;
+  await client.check();
+  assert.equal(attempts.length, 4);
+  assert.equal(attempts.at(-1), 0);
+  client.stop();
+  complete();
+  assert.equal(client.state, 'stopping');
+});
+test('an Amazon authentication rejection schedules renewal even for a fresh local session', async () => {
+  const { client, remote } = fixture(['A']);
+  remote.checkAuthentication = callback => callback(false, new Error('401'));
+  await client.check();
+  assert.equal(client.state, 'login_required');
+  assert.ok(client.retryAt > Date.now());
 });
 test('different target identifiers for the same serial announce only once', async () => {
   const f = fixture(['A', '1']); await f.client.announce(); assert.deepEqual(f.calls, ['1']);
