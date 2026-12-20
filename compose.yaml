@@ -17,7 +17,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 15s
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: >-
+        node -e "fetch('http://127.0.0.1:8080/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
       interval: 30s
       timeout: 3s
   ntfy:
