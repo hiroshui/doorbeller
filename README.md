@@ -38,7 +38,7 @@ node scripts/token.js > secrets/ring_token
 chmod 644 secrets/ring_token secrets/tunnel_token secrets/ntfy_publish_token
 ```
 
-Mit `ECHO_TARGETS=all` werden alle aktuell online gemeldeten einzelnen Echos ausgewählt; Gruppen, Tablets und Offline-Geräte werden dabei ausgelassen. Alternativ trage in `.env` bei `ECHO_TARGETS` die exakten Echo-Namen aus der Alexa-App oder die Seriennummern ein, durch Kommas getrennt. Mehrdeutige Namen, unbekannte/offline Geräte und Geräte ohne Audio-Player werden abgewiesen. Seriennummern sind bei gleichen Namen vorzuziehen. Alle Ziele werden vor jeder Ansage geprüft, identische Seriennummern werden zusammengefasst.
+Mit `ECHO_TARGETS=all` werden alle aktuell online gemeldeten Alexa-Einzelgeräte mit Audio-Player ausgewählt, einschließlich kompatibler Sonos-Lautsprecher. Gruppen und Offline-Geräte werden ausgelassen. Alternativ trage in `.env` bei `ECHO_TARGETS` die exakten Gerätenamen aus der Alexa-App oder die Seriennummern ein, durch Kommas getrennt. Mehrdeutige Namen, unbekannte/offline Geräte und Geräte ohne Audio-Player werden abgewiesen. Seriennummern sind bei gleichen Namen vorzuziehen. Alle Ziele werden vor jeder Ansage geprüft, identische Seriennummern werden zusammengefasst.
 
 Die Secret-Dateien sind für die unterschiedlichen Container-UIDs lesbar (Compose bindet sie ohne UID-Remapping ein); das übergeordnete Host-Verzeichnis `secrets` bleibt **0700** und schützt sie vor anderen Host-Benutzern. Session-Dateien und Session-Sicherungen bleiben **0600**.
 
@@ -70,7 +70,7 @@ header = "Authorization: Bearer $(cat secrets/ring_token)"
 EOF_CURL
 ```
 
-Readiness liefert HTTP 200 und `ready:true`, sobald mindestens ein konfigurierter Ausgabeweg bereit ist; die Felder `alexa` und `push` zeigen getrennte Zustände. `/ring` liefert **202**, sobald das Ereignis aufgenommen wurde; die tatsächliche Ansage erfolgt danach. Höre an jedem gewählten Echo nach. Ein erfolgreicher Amazon-Aufruf bestätigt keine hörbare Wiedergabe.
+Readiness liefert HTTP 200 und `ready:true`, sobald mindestens ein konfigurierter Ausgabeweg bereit ist. Die Felder `alexa` und `push` zeigen getrennte Zustände. `/ring` liefert **202**, sobald das Ereignis aufgenommen wurde. Die Ausgabe erfolgt danach. Prüfe die hörbare Wiedergabe an jedem ausgewählten Gerät.
 
 ```sh
 docker compose logs --tail 50 gateway

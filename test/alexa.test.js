@@ -59,13 +59,20 @@ test('successful independent auth check recovers availability; failure keeps unr
 test('different target identifiers for the same serial announce only once', async () => {
   const f = fixture(['A', '1']); await f.client.announce(); assert.deepEqual(f.calls, ['1']);
 });
-test('all targets selects online individual Echos and omits offline devices and groups', async () => {
+test('all targets includes online Echo and Sonos speakers and omits offline devices and groups', async () => {
   const f = fixture(['all']);
   Object.assign(f.remote.serialNumbers.a, { online: true, deviceFamily: 'ECHO' });
   Object.assign(f.remote.serialNumbers.b, { online: false, deviceFamily: 'ECHO' });
   f.remote.serialNumbers.group = { serialNumber: 'group', online: true, deviceFamily: 'WHA', capabilities: ['AUDIO_PLAYER'] };
-  await f.client.announce(); assert.deepEqual(f.calls, ['1']);
-  f.remote.serialNumbers.a.online = false; assert.throws(() => f.client.resolveTargets());
+  f.remote.serialNumbers.sonos = { serialNumber: '3', online: true, deviceFamily: 'THIRD_PARTY_AVS_SONOS_BOOTLEG', capabilities: ['AUDIO_PLAYER'] };
+  f.remote.serialNumbers.offlineSoundbar = { serialNumber: '4', online: false, deviceFamily: 'THIRD_PARTY_AVS_MEDIA_DISPLAY', capabilities: ['AUDIO_PLAYER'] };
+  f.remote.serialNumbers.multiroom = { serialNumber: '5', online: true, isMultiroomDevice: true, capabilities: ['AUDIO_PLAYER'] };
+  f.remote.serialNumbers.tablet = { serialNumber: '6', online: true, deviceFamily: 'TABLET', capabilities: [] };
+  await f.client.announce();
+  assert.deepEqual(f.calls, ['1', '3']);
+  f.remote.serialNumbers.a.online = false;
+  f.remote.serialNumbers.sonos.online = false;
+  assert.throws(() => f.client.resolveTargets());
 });
 
 test('output switching selects independent skill launch or original speak without fallback/replay', async () => {

@@ -1,6 +1,6 @@
 # Weitere Handys und PCs einrichten
 
-Der Gateway veröffentlicht bei jeder angenommenen Klingel genau eine Meldung im privaten ntfy-Kanal **haustuer**. Echo-Ansage und lokale Mac-Mitteilung laufen parallel. ntfy kann auch bei Alexa-Ausfall auslösen; mindestens einer der entfernten Ausgabewege muss bereit sein. `ECHO_TARGETS=all` wählt nur online gemeldete einzelne Echos, keine Gruppen/Tablets. Ausgabefehler werden unabhängig gemeldet und nicht blind wiederholt.
+Der Gateway veröffentlicht bei jeder angenommenen Klingel genau eine Meldung im privaten ntfy-Kanal **haustuer**. Alexa-Ausgabe und lokale Mac-Mitteilung laufen parallel. ntfy kann auch bei Alexa-Ausfall auslösen; mindestens einer der entfernten Ausgabewege muss bereit sein. `ECHO_TARGETS=all` wählt online gemeldete Alexa-Einzelgeräte mit Audio-Player, einschließlich kompatibler Sonos-Lautsprecher. Ausgabefehler werden unabhängig gemeldet und nicht blind wiederholt.
 
 ## Einmalige Einrichtung auf dem Server
 

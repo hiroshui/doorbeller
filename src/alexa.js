@@ -46,8 +46,13 @@ export class AlexaClient {
   resolveTargets() {
     const devices = Object.values(this.remote.serialNumbers);
     if (this.cfg.targets.length === 1 && this.cfg.targets[0] === 'all') {
-      const available = devices.filter(d => d.deviceFamily === 'ECHO' && d.capabilities?.includes('AUDIO_PLAYER') && d.online === true);
-      if (!available.length) throw new Error('No online Echos');
+      const available = devices.filter(device =>
+        device.online === true &&
+        device.capabilities?.includes('AUDIO_PLAYER') &&
+        device.deviceFamily !== 'WHA' &&
+        !device.isMultiroomDevice
+      );
+      if (!available.length) throw new Error('No online Alexa audio devices');
       return [...new Set(available.map(d => d.serialNumber))];
     }
     return [...new Set(this.cfg.targets.map(target => {

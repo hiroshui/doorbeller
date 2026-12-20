@@ -4,7 +4,7 @@ Ein Node.js-Gateway mit alexa-remote2 **8.1.1** verarbeitet authentifizierte Doo
 
 ```text
 DoorBird → HTTPS /ring → Cloudflare → Node-Gateway
-                                       ├─ alexa-remote2 → Amazon → online Echos
+                                       ├─ alexa-remote2 → Amazon → online Alexa-Audiogeräte
                                        ├─ ntfy → authentifizierte Handy-/PC-Abos
                                        └─ lokales Aufnahme-Log → Mac-Mitteilung
 ```
@@ -15,7 +15,7 @@ GET und POST prüfen ein starkes Token mit konstantzeitlichem Vergleich, bevorzu
 
 Ausgabewege arbeiten unabhängig: ntfy funktioniert auch bei Alexa-Ausfall. Readiness zeigt die einzelnen Zustände und ist erfüllt, sobald mindestens ein Ausgabeweg bereit ist. Bei einem Teilausfall wird ein erfolgreicher Weg nicht wiederholt; nur wenn alle verfügbaren Wege scheitern, wird die übrige Queue verworfen. Keine blinden Wiederholungen unklarer Sendevorgänge. Bereits versandte Requests oder Push-Anbieter können trotzdem später zustellen; es gibt keine Exactly-once-/Echtzeitgarantie.
 
-`ECHO_TARGETS=all` wählt ausschließlich aktuell online gemeldete einzelne Echos mit Audio-Player-Fähigkeit. Alternativ bleiben exakte Namen/Seriennummern möglich; unbekannte, mehrdeutige oder offline gemeldete explizite Ziele verhindern die Echo-Ausgabe. Alle Ziele werden vor Versand geprüft. Push bleibt davon unabhängig. Verfügbarkeit wird alle 30 Sekunden erneut geprüft.
+`ECHO_TARGETS=all` wählt aktuell online gemeldete Alexa-Einzelgeräte mit Audio-Player-Fähigkeit aus. Alternativ bleiben exakte Namen und Seriennummern möglich. Unbekannte, mehrdeutige oder offline gemeldete explizite Ziele verhindern die Alexa-Ausgabe. Alle Ziele werden vor Versand geprüft. Push bleibt davon unabhängig. Die Verfügbarkeit wird alle 30 Sekunden erneut geprüft.
 
 ## Alexa und enger Upstream-Patch
 
